@@ -59,6 +59,7 @@ import com.hippo.ehviewer.gallery.ArchiveGalleryProvider;
 import com.hippo.ehviewer.gallery.DirGalleryProvider;
 import com.hippo.ehviewer.gallery.EhGalleryProvider;
 import com.hippo.ehviewer.gallery.GalleryProvider2;
+import com.hippo.ehviewer.pageturn.PageCurlView;
 import com.hippo.ehviewer.widget.GalleryGuideView;
 import com.hippo.ehviewer.widget.ReversibleSeekBar;
 import com.hippo.glgallery.GalleryPageView;
@@ -85,7 +86,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChangeListener,
-        GalleryView.Listener {
+        GalleryView.Listener, PageCurlView.Listener {
 
     public static final String ACTION_DIR = "dir";
     public static final String ACTION_EH = "eh";
@@ -113,6 +114,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private GLRootView mGLRootView;
     @Nullable
     private GalleryView mGalleryView;
+    @Nullable
+    private PageCurlView mPageCurlView;
     @Nullable
     private GalleryProvider2 mGalleryProvider;
     @Nullable
@@ -287,35 +290,55 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
 
         setContentView(R.layout.activity_gallery);
-        mGLRootView = (GLRootView) ViewUtils.$$(this, R.id.gl_root_view);
-        mGalleryAdapter = new GalleryAdapter(mGLRootView, mGalleryProvider);
         Resources resources = getResources();
-        mGalleryView = new GalleryView.Builder(this, mGalleryAdapter)
-                .setListener(this)
-                .setLayoutMode(Settings.getReadingDirection())
-                .setScaleMode(Settings.getPageScaling())
-                .setStartPosition(Settings.getStartPosition())
-                .setStartPage(startPage)
-                .setBackgroundColor(AttrResources.getAttrColor(this, android.R.attr.colorBackground))
-                .setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000)
-                .setPagerInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0)
-                .setScrollInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0)
-                .setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height))
-                .setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval))
-                .setProgressColor(ResourcesUtils.getAttrColor(this, R.attr.colorPrimary))
-                .setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size))
-                .setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary))
-                .setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size))
-                .setPageTextTypeface(Typeface.DEFAULT)
-                .setErrorTextColor(resources.getColor(R.color.red_500))
-                .setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size))
-                .setDefaultErrorString(resources.getString(R.string.error_unknown))
-                .setEmptyString(resources.getString(R.string.error_empty))
-                .build();
+        int backgroundColor = AttrResources.getAttrColor(this, android.R.attr.colorBackground);
+        int layoutMode = Settings.getReadingDirection();
+        boolean usePageCurl = Settings.getPageCurl()
+                && layoutMode != GalleryView.LAYOUT_TOP_TO_BOTTOM;
 
-        mGLRootView.setContentPane(mGalleryView);
-        mGalleryProvider.setListener(mGalleryAdapter);
-        mGalleryProvider.setGLRoot(mGLRootView);
+        if (usePageCurl) {
+            mGLRootView = null;
+            mGalleryView = null;
+            mGalleryAdapter = null;
+            View glRootView = ViewUtils.$$(this, R.id.gl_root_view);
+            glRootView.setVisibility(View.GONE);
+            FrameLayout mainLayout = (FrameLayout) ViewUtils.$$(this, R.id.main);
+            mPageCurlView = new PageCurlView(this, mGalleryProvider, layoutMode,
+                    startPage, backgroundColor);
+            mainLayout.addView(mPageCurlView, 0);
+            mPageCurlView.setListener(this);
+            mGalleryProvider.setOnPageImageListener(mPageCurlView);
+            mPageCurlView.refreshProviderState();
+        } else {
+            mGLRootView = (GLRootView) ViewUtils.$$(this, R.id.gl_root_view);
+            mGalleryAdapter = new GalleryAdapter(mGLRootView, mGalleryProvider);
+            mGalleryView = new GalleryView.Builder(this, mGalleryAdapter)
+                    .setListener(this)
+                    .setLayoutMode(layoutMode)
+                    .setScaleMode(Settings.getPageScaling())
+                    .setStartPosition(Settings.getStartPosition())
+                    .setStartPage(startPage)
+                    .setBackgroundColor(backgroundColor)
+                    .setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000)
+                    .setPagerInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0)
+                    .setScrollInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0)
+                    .setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height))
+                    .setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval))
+                    .setProgressColor(ResourcesUtils.getAttrColor(this, R.attr.colorPrimary))
+                    .setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size))
+                    .setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary))
+                    .setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size))
+                    .setPageTextTypeface(Typeface.DEFAULT)
+                    .setErrorTextColor(resources.getColor(R.color.red_500))
+                    .setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size))
+                    .setDefaultErrorString(resources.getString(R.string.error_unknown))
+                    .setEmptyString(resources.getString(R.string.error_empty))
+                    .build();
+
+            mGLRootView.setContentPane(mGalleryView);
+            mGalleryProvider.setListener(mGalleryAdapter);
+            mGalleryProvider.setGLRoot(mGLRootView);
+        }
 
         // System UI helper
         if (Settings.getReadingFullscreen()) {
@@ -347,7 +370,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         mSize = mGalleryProvider.size();
         mCurrentIndex = startPage;
-        mLayoutMode = mGalleryView.getLayoutMode();
+        mLayoutMode = mGalleryView != null ? mGalleryView.getLayoutMode() : layoutMode;
         updateSlider();
 
         // Update keep screen on
@@ -390,6 +413,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (mPageCurlView != null) {
+            mPageCurlView.destroy();
+            mPageCurlView = null;
+        }
         mGLRootView = null;
         mGalleryView = null;
         if (mGalleryAdapter != null) {
@@ -397,6 +424,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mGalleryAdapter = null;
         }
         if (mGalleryProvider != null) {
+            mGalleryProvider.setOnPageImageListener(null);
             mGalleryProvider.setListener(null);
             mGalleryProvider.stop();
             mGalleryProvider = null;
@@ -418,8 +446,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     protected void onPause() {
         super.onPause();
 
-        if (mGLRootView != null) {
+        if (mGalleryView != null && mGLRootView != null) {
             mGLRootView.onPause();
+        }
+        if (mPageCurlView != null) {
+            mPageCurlView.onPause();
         }
     }
 
@@ -427,8 +458,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     protected void onResume() {
         super.onResume();
 
-        if (mGLRootView != null) {
+        if (mGalleryView != null && mGLRootView != null) {
             mGLRootView.onResume();
+        }
+        if (mPageCurlView != null) {
+            mPageCurlView.onResume();
         }
     }
 
@@ -447,9 +481,25 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }, 300);
     }
 
+    private void turnPageLeft() {
+        if (mGalleryView != null) {
+            mGalleryView.pageLeft();
+        } else if (mPageCurlView != null) {
+            mPageCurlView.pageLeft();
+        }
+    }
+
+    private void turnPageRight() {
+        if (mGalleryView != null) {
+            mGalleryView.pageRight();
+        } else if (mPageCurlView != null) {
+            mPageCurlView.pageRight();
+        }
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (mGalleryView == null) {
+        if (mGalleryView == null && mPageCurlView == null) {
             return super.onKeyDown(keyCode, event);
         }
 
@@ -457,16 +507,16 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (Settings.getVolumePage()) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                    mGalleryView.pageRight();
+                    turnPageRight();
                 } else {
-                    mGalleryView.pageLeft();
+                    turnPageLeft();
                 }
                 return true;
             } else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                    mGalleryView.pageLeft();
+                    turnPageLeft();
                 } else {
-                    mGalleryView.pageRight();
+                    turnPageRight();
                 }
                 return true;
             }
@@ -477,24 +527,24 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             case KeyEvent.KEYCODE_PAGE_UP:
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                    mGalleryView.pageRight();
+                    turnPageRight();
                 } else {
-                    mGalleryView.pageLeft();
+                    turnPageLeft();
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                mGalleryView.pageLeft();
+                turnPageLeft();
                 return true;
             case KeyEvent.KEYCODE_PAGE_DOWN:
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                    mGalleryView.pageLeft();
+                    turnPageLeft();
                 } else {
-                    mGalleryView.pageRight();
+                    turnPageRight();
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                mGalleryView.pageRight();
+                turnPageRight();
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_SPACE:
@@ -598,8 +648,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public void onStopTrackingTouch(SeekBar seekBar) {
         SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
         int progress = seekBar.getProgress();
-        if (progress != mCurrentIndex && null != mGalleryView) {
-            mGalleryView.setCurrentPage(progress);
+        if (progress != mCurrentIndex) {
+            if (mGalleryView != null) {
+                mGalleryView.setCurrentPage(progress);
+            } else if (mPageCurlView != null) {
+                mPageCurlView.setCurrentPage(progress);
+            }
         }
     }
 
@@ -654,6 +708,19 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             task = new NotifyTask();
         }
         task.setData(NotifyTask.KEY_LONG_PRESS_PAGE, index);
+        SimpleHandler.getInstance().post(task);
+    }
+
+    @Override
+    public void onPageCountChanged() {
+        if (mGalleryProvider == null) {
+            return;
+        }
+        NotifyTask task = mNotifyTaskPool.pop();
+        if (task == null) {
+            task = new NotifyTask();
+        }
+        task.setData(NotifyTask.KEY_SIZE, mGalleryProvider.size());
         SimpleHandler.getInstance().post(task);
     }
 
@@ -731,6 +798,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         private final View mView;
         private final Spinner mScreenRotation;
         private final Spinner mReadingDirection;
+        private final SwitchCompat mPageCurl;
         private final Spinner mScaleMode;
         private final Spinner mStartPosition;
         private final SwitchCompat mKeepScreenOn;
@@ -748,6 +816,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mView = LayoutInflater.from(context).inflate(R.layout.dialog_gallery_menu, null);
             mScreenRotation = (Spinner) mView.findViewById(R.id.screen_rotation);
             mReadingDirection = (Spinner) mView.findViewById(R.id.reading_direction);
+            mPageCurl = (SwitchCompat) mView.findViewById(R.id.page_curl);
             mScaleMode = (Spinner) mView.findViewById(R.id.page_scaling);
             mStartPosition = (Spinner) mView.findViewById(R.id.start_position);
             mKeepScreenOn = (SwitchCompat) mView.findViewById(R.id.keep_screen_on);
@@ -762,6 +831,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             mScreenRotation.setSelection(Settings.getScreenRotation());
             mReadingDirection.setSelection(Settings.getReadingDirection());
+            mPageCurl.setChecked(Settings.getPageCurl());
             mScaleMode.setSelection(Settings.getPageScaling());
             mStartPosition.setSelection(Settings.getStartPosition());
             mKeepScreenOn.setChecked(Settings.getKeepScreenOn());
@@ -789,7 +859,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         @Override
         public void onClick(DialogInterface dialog, int which) {
-            if (mGalleryView == null) {
+            if (mGalleryView == null && mPageCurlView == null) {
                 return;
             }
 
@@ -797,6 +867,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             int layoutMode = GalleryView.sanitizeLayoutMode(mReadingDirection.getSelectedItemPosition());
             int scaleMode = GalleryView.sanitizeScaleMode(mScaleMode.getSelectedItemPosition());
             int startPosition = GalleryView.sanitizeStartPosition(mStartPosition.getSelectedItemPosition());
+            boolean pageCurl = mPageCurl.isChecked();
             boolean keepScreenOn = mKeepScreenOn.isChecked();
             boolean showClock = mShowClock.isChecked();
             boolean showProgress = mShowProgress.isChecked();
@@ -808,9 +879,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             int screenLightness = mScreenLightness.getProgress();
 
             boolean oldReadingFullscreen = Settings.getReadingFullscreen();
+            boolean oldCurlActive = mPageCurlView != null;
 
             Settings.putScreenRotation(screenRotation);
             Settings.putReadingDirection(layoutMode);
+            Settings.putPageCurl(pageCurl);
             Settings.putPageScaling(scaleMode);
             Settings.putStartPosition(startPosition);
             Settings.putKeepScreenOn(keepScreenOn);
@@ -837,9 +910,6 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     break;
             }
             setRequestedOrientation(orientation);
-            mGalleryView.setLayoutMode(layoutMode);
-            mGalleryView.setScaleMode(scaleMode);
-            mGalleryView.setStartPosition(startPosition);
             if (keepScreenOn) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             } else {
@@ -854,17 +924,29 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (mBattery != null) {
                 mBattery.setVisibility(showBattery ? View.VISIBLE : View.GONE);
             }
-            mGalleryView.setPagerInterval(showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0);
-            mGalleryView.setScrollInterval(showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0);
             setScreenLightness(customScreenLightness, screenLightness);
+
+            boolean newCurlActive = pageCurl
+                    && layoutMode != GalleryView.LAYOUT_TOP_TO_BOTTOM;
+            if (oldReadingFullscreen != readingFullscreen
+                    || oldCurlActive != newCurlActive) {
+                recreate();
+                return;
+            }
+
+            if (mPageCurlView != null) {
+                mPageCurlView.setLayoutMode(layoutMode);
+            } else if (mGalleryView != null) {
+                mGalleryView.setLayoutMode(layoutMode);
+                mGalleryView.setScaleMode(scaleMode);
+                mGalleryView.setStartPosition(startPosition);
+                mGalleryView.setPagerInterval(showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0);
+                mGalleryView.setScrollInterval(showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0);
+            }
 
             // Update slider
             mLayoutMode = layoutMode;
             updateSlider();
-
-            if (oldReadingFullscreen != readingFullscreen) {
-                recreate();
-            }
         }
     }
 
@@ -1029,8 +1111,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
                 switch (which) {
                     case 0: // Refresh
-                        mGalleryProvider.removeCache(page);
-                        mGalleryProvider.forceRequest(page);
+                        if (mPageCurlView != null) {
+                            mPageCurlView.refreshPage(page);
+                        } else {
+                            mGalleryProvider.removeCache(page);
+                            mGalleryProvider.forceRequest(page);
+                        }
                         break;
                     case 1: // Share
                         shareImage(page);
@@ -1088,7 +1174,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
 
         private void onTapErrorText(int index) {
-            if (mGalleryProvider != null) {
+            if (mPageCurlView != null) {
+                mPageCurlView.refreshPage(index);
+            } else if (mGalleryProvider != null) {
                 mGalleryProvider.forceRequest(index);
             }
         }

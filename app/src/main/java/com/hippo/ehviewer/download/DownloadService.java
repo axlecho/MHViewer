@@ -27,10 +27,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.Log;
 import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import com.axlecho.api.MHApi;
+import com.axlecho.api.MHApiSource;
+import com.axlecho.api.MHComicChapter;
+import com.axlecho.api.MHComicDetail;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.client.EhUtils;
@@ -39,6 +44,8 @@ import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.scene.DownloadsScene;
 import com.hippo.scene.StageActivity;
+import com.hippo.util.ExceptionUtils;
+import com.hippo.util.IoThreadPoolExecutor;
 import com.hippo.util.ReadableTime;
 import com.hippo.yorozuya.FileUtils;
 import com.hippo.yorozuya.SimpleHandler;
@@ -47,9 +54,12 @@ import com.hippo.yorozuya.collect.SparseJBArray;
 import com.hippo.yorozuya.collect.SparseJLArray;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.ArrayList;
 import java.util.HashMap;
 
 public class DownloadService extends Service implements DownloadManager.DownloadListener {
+
+    private static final String TAG = DownloadService.class.getSimpleName();
 
     public static final String ACTION_START = "start";
     public static final String ACTION_START_RANGE = "start_range";
@@ -87,6 +97,12 @@ public class DownloadService extends Service implements DownloadManager.Download
     private final static HashMap<String,Object> sItemStateArray = new HashMap<>();
     private final static HashMap<String,String> sItemTitleArray = new HashMap<>();
 
+    /**
+     * Chapter chapter key ("gid-cid@source") -> chapter progress text like "Chapter 3/12".
+     * Filled when a whole book starts downloading.
+     */
+    private final HashMap<String, String> mChapterLabelMap = new HashMap<>();
+
     private static int sFailedCount;
     private static int sFinishedCount;
     private static int sDownloadedCount;
@@ -100,7 +116,6 @@ public class DownloadService extends Service implements DownloadManager.Download
         sItemStateArray.clear();
         sItemTitleArray.clear();
     }
-
     @Override
     public void onCreate() {
         super.onCreate();
@@ -144,6 +159,42 @@ public class DownloadService extends Service implements DownloadManager.Download
         return START_STICKY;
     }
 
+    /**
+     * Whole book download: fetch the chapter list first (network, on IO thread),
+     * then enqueue one download task per chapter on the main thread.
+     */
+    private void startBookDownload(final GalleryInfo gi, final String label) {
+        IoThreadPoolExecutor.getInstance().execute(() -> {
+            try {
+                MHComicDetail detail = MHApi.Companion.getINSTANCE().get(gi.source).info(gi.gid).blockingFirst();
+                final ArrayList<MHComicChapter> chapters = detail.getChapters();
+                if (chapters == null || chapters.isEmpty()) {
+                    Log.e(TAG, "No chapters found for " + gi.gid);
+                    return;
+                }
+                final int total = chapters.size();
+                SimpleHandler.getInstance().post(() -> {
+                    for (int i = 0; i < total; i++) {
+                        MHComicChapter c = chapters.get(i);
+                        if (c.getUrl() == null || c.getUrl().length() == 0) {
+                            continue;
+                        }
+                        GalleryInfo ci = new GalleryInfo(gi);
+                        ci.cid = c.getUrl();
+                        // Chapter suffix makes it readable in download list and notifications
+                        ci.title = gi.title + " · " + c.getTitle();
+                        mDownloadManager.startDownload(ci, label);
+                        mChapterLabelMap.put(ci.getCid(),
+                                getString(R.string.download_chapter_progress, i + 1, total));
+                    }
+                });
+            } catch (Throwable t) {
+                Log.e(TAG, "startBookDownload failed", t);
+                ExceptionUtils.throwIfFatal(t);
+            }
+        });
+    }
+
     private void handleIntent(Intent intent) {
         String action = null;
         if (intent != null) {
@@ -154,7 +205,13 @@ public class DownloadService extends Service implements DownloadManager.Download
             GalleryInfo gi = intent.getParcelableExtra(KEY_GALLERY_INFO);
             String label = intent.getStringExtra(KEY_LABEL);
             if (gi != null && mDownloadManager != null) {
-                mDownloadManager.startDownload(gi, label);
+                if (TextUtils.isEmpty(gi.cid)) {
+                    // Whole book download: one download task per chapter
+                    startBookDownload(gi, label);
+                } else {
+                    // Single chapter download
+                    mDownloadManager.startDownload(gi, label);
+                }
             }
         } else if (ACTION_START_RANGE.equals(action)) {
             LongList gidList = intent.getParcelableExtra(KEY_GID_LIST);
@@ -167,8 +224,12 @@ public class DownloadService extends Service implements DownloadManager.Download
             }
         } else if (ACTION_STOP.equals(action)) {
             String gid = intent.getStringExtra(KEY_GID);
-            if (gid.equals("-1") && mDownloadManager != null) {
-                mDownloadManager.stopDownload(gid);
+            if (gid != null && mDownloadManager != null) {
+                if (gid.equals("-1")) {
+                    mDownloadManager.stopCurrentDownload();
+                } else {
+                    mDownloadManager.stopDownload(gid);
+                }
             }
         } else if (ACTION_STOP_CURRENT.equals(action)) {
             if (mDownloadManager != null) {
@@ -332,6 +393,10 @@ public class DownloadService extends Service implements DownloadManager.Download
         } else {
             text = getString(R.string.download_speed_text, text);
         }
+        String chapterLabel = mChapterLabelMap.get(info.getCid());
+        if (chapterLabel != null) {
+            text = chapterLabel + " · " + text;
+        }
         mDownloadingBuilder.setContentTitle(EhUtils.getSuitableTitle(info))
                 .setContentText(text)
                 .setContentInfo(info.total == -1 || info.finished == -1 ? null : info.finished + "/" + info.total)
@@ -363,9 +428,9 @@ public class DownloadService extends Service implements DownloadManager.Download
         ensureDownloadedBuilder();
 
         boolean finish = info.state == DownloadInfo.STATE_FINISH;
-        String gid = info.gid;
-        int index = (Integer)sItemStateArray.get(gid);
-        if (index < 0) { // Not contain
+        String gid = info.getCid();
+        boolean contains = sItemStateArray.containsKey(gid);
+        if (!contains) { // Not contain
             sItemStateArray.put(gid, finish);
             sItemTitleArray.put(gid, EhUtils.getSuitableTitle(info));
             sDownloadedCount++;
@@ -375,7 +440,7 @@ public class DownloadService extends Service implements DownloadManager.Download
                 sFailedCount++;
             }
         } else { // Contain
-            boolean oldFinish = (Boolean)sItemStateArray.get(index);
+            boolean oldFinish = (Boolean)sItemStateArray.get(gid);
             sItemStateArray.put(gid, finish);
             sItemTitleArray.put(gid, EhUtils.getSuitableTitle(info));
             if (oldFinish && !finish) {
@@ -426,14 +491,13 @@ public class DownloadService extends Service implements DownloadManager.Download
             style.setBigContentTitle(getString(R.string.stat_download_done_title));
             HashMap stateArray = sItemStateArray;
             HashMap<String,String> titleArray = sItemTitleArray;
-            for (int i = 0, n = stateArray.size(); i < n; i++) {
-                long id = (Long)stateArray.get(i);
-                boolean fin = (Boolean)stateArray.get(i);
-                String title = titleArray.get(id);
+            for (String key : titleArray.keySet()) {
+                Boolean state = (Boolean) stateArray.get(key);
+                String title = titleArray.get(key);
                 if (title == null) {
                     continue;
                 }
-                style.addLine(getString(fin ? R.string.stat_download_done_line_succeeded :
+                style.addLine(getString(state ? R.string.stat_download_done_line_succeeded :
                                 R.string.stat_download_done_line_failed, title));
             }
         } else {

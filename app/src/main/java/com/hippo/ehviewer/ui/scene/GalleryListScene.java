@@ -84,6 +84,7 @@ import com.hippo.ehviewer.client.parser.GalleryPageUrlParser;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.dao.QuickSearch;
 import com.hippo.ehviewer.download.DownloadManager;
+import com.hippo.ehviewer.download.DownloadService;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
@@ -1051,7 +1052,7 @@ public final class GalleryListScene extends BaseScene
         }
 
         boolean download;
-        switch (mDownloadManager.getDownloadState(gi.gid)) {
+        switch (mDownloadManager.getDownloadState(gi)) {
             default:
             case DownloadInfo.STATE_INVALID:
                 download = true;
@@ -1090,8 +1091,15 @@ public final class GalleryListScene extends BaseScene
                             intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, gi);
                             startActivity(intent);
                             break;
-                        case 1: // Download
-                            showTip(R.string.download_not_support, LENGTH_SHORT);
+                        case 1: // Download or stop downloading
+                            if (download) {
+                                CommonOperations.startDownload(activity, gi, false);
+                            } else {
+                                Intent serviceIntent = new Intent(activity, DownloadService.class);
+                                serviceIntent.setAction(DownloadService.ACTION_STOP);
+                                serviceIntent.putExtra(DownloadService.KEY_GID, gi.gid);
+                                activity.startService(serviceIntent);
+                            }
                             break;
                         case 2: // Favorites
                             if (favourite) {

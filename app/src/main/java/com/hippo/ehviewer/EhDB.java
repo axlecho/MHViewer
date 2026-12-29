@@ -126,6 +126,12 @@ public class EhDB {
                         "SELECT _id, NAME, MODE, CATEGORY, KEYWORD, ADVANCE_SEARCH, MIN_RATING, -1, -1, TIME FROM QUICK_SEARCH;");
                 db.execSQL("DROP TABLE QUICK_SEARCH");
                 db.execSQL("ALTER TABLE QUICK_SEARCH2 RENAME TO QUICK_SEARCH");
+            case 5: // 5 to 6, DOWNLOADS: primary key changed to chapter identity "gid-cid@source"
+                db.execSQL("ALTER TABLE DOWNLOADS RENAME TO DOWNLOADS_OLD;");
+                DownloadsDao.createTable(db, true);
+                db.execSQL("INSERT INTO DOWNLOADS (GID, TOKEN, TITLE, TITLE_JPN, THUMB, CATEGORY, POSTED, UPLOADER, RATING, SIMPLE_LANGUAGE, STATE, LEGACY, TIME, LABEL, ID) " +
+                        "SELECT GID, TOKEN, TITLE, TITLE_JPN, THUMB, CATEGORY, POSTED, UPLOADER, RATING, SIMPLE_LANGUAGE, STATE, LEGACY, TIME, LABEL, GID || '-null@UnKnown' FROM DOWNLOADS_OLD;");
+                db.execSQL("DROP TABLE DOWNLOADS_OLD;");
         }
     }
 
@@ -369,6 +375,7 @@ public class EhDB {
         List<DownloadInfo> list = dao.queryBuilder().orderDesc(DownloadsDao.Properties.Time).list();
         // Fix state
         for (DownloadInfo info : list) {
+            restoreChapterIdentity(info);
             if (info.state == DownloadInfo.STATE_WAIT || info.state == DownloadInfo.STATE_DOWNLOAD) {
                 info.state = DownloadInfo.STATE_NONE;
             }
@@ -379,7 +386,9 @@ public class EhDB {
     // Insert or update
     public static synchronized void putDownloadInfo(DownloadInfo downloadInfo) {
         DownloadsDao dao = sDaoSession.getDownloadsDao();
-        if (null != dao.load(downloadInfo.gid)) {
+        // Keep chapter identity in sync with the in-memory GalleryInfo
+        downloadInfo.setId(downloadInfo.getCid());
+        if (null != dao.load(downloadInfo.getId())) {
             // Update
             dao.update(downloadInfo);
         } else {
@@ -388,8 +397,29 @@ public class EhDB {
         }
     }
 
-    public static synchronized void removeDownloadInfo(String gid) {
-        sDaoSession.getDownloadsDao().deleteByKey(gid);
+    public static synchronized void removeDownloadInfo(String chapterId) {
+        sDaoSession.getDownloadsDao().deleteByKey(chapterId);
+    }
+
+    /**
+     * The String pk "id" stores GalleryInfo.getCid() = "gid-cid@source",
+     * decode it back to the GalleryInfo fields.
+     */
+    private static void restoreChapterIdentity(DownloadInfo info) {
+        String key = info.getId();
+        if (key == null || key.length() == 0) {
+            return;
+        }
+        int at = key.lastIndexOf('@');
+        if (at >= 0) {
+            info.source = key.substring(at + 1);
+            String head = key.substring(0, at);
+            int dash = head.indexOf('-');
+            if (dash >= 0) {
+                String rest = head.substring(dash + 1);
+                info.cid = "null".equals(rest) ? null : rest;
+            }
+        }
     }
 
     @Nullable

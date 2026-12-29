@@ -195,9 +195,56 @@ public final class CommonOperations {
         startDownload(activity, Collections.singletonList(galleryInfo), forceDefault);
     }
 
-    // TODO Add context if activity and context are different style
     public static void startDownload(final MainActivity activity, final List<GalleryInfo> galleryInfos, boolean forceDefault) {
+        final DownloadManager dm = EhApplication.getDownloadManager(activity);
+        List<DownloadLabel> labels = dm.getLabelList();
 
+        if (labels.isEmpty() || forceDefault) {
+            // No label or user wants default label, start download directly
+            sendStartDownloadIntent(activity, galleryInfos, null);
+        } else if (labels.size() <= 5) {
+            // Choose the label directly
+            List<String> labelNames = new ArrayList<>(labels.size() + 1);
+            String defaultLabel = activity.getString(R.string.default_download_label_name);
+            labelNames.add(defaultLabel);
+            for (DownloadLabel record : labels) {
+                labelNames.add(record.getLabel());
+            }
+            new AlertDialog.Builder(activity)
+                    .setTitle(R.string.download)
+                    .setItems(labelNames.toArray(new CharSequence[0]), (dialog, which) -> {
+                        String label = which == 0 ? null : labels.get(which - 1).getLabel();
+                        sendStartDownloadIntent(activity, galleryInfos, label);
+                    })
+                    .show();
+        } else {
+            // Single choice dialog for many labels
+            List<String> labelNames = new ArrayList<>(labels.size() + 1);
+            String defaultLabel = activity.getString(R.string.default_download_label_name);
+            labelNames.add(defaultLabel);
+            for (DownloadLabel record : labels) {
+                labelNames.add(record.getLabel());
+            }
+            new AlertDialog.Builder(activity)
+                    .setTitle(R.string.download)
+                    .setSingleChoiceItems(labelNames.toArray(new CharSequence[0]), 0, (dialog, which) -> {
+                        dialog.dismiss();
+                        String label = which == 0 ? null : labels.get(which - 1).getLabel();
+                        sendStartDownloadIntent(activity, galleryInfos, label);
+                    })
+                    .show();
+        }
+    }
+
+    private static void sendStartDownloadIntent(final MainActivity activity,
+                                                final List<GalleryInfo> galleryInfos, String label) {
+        for (GalleryInfo galleryInfo : galleryInfos) {
+            Intent intent = new Intent(activity, DownloadService.class);
+            intent.setAction(DownloadService.ACTION_START);
+            intent.putExtra(DownloadService.KEY_GALLERY_INFO, galleryInfo);
+            intent.putExtra(DownloadService.KEY_LABEL, label);
+            activity.startService(intent);
+        }
     }
 
     public static void ensureNoMediaFile(UniFile file) {

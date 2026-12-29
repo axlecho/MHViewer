@@ -98,6 +98,32 @@ public class GalleryInfo implements Parcelable {
     public GalleryInfo() {
     }
 
+    /** Copy constructor, keeps cid and source */
+    public GalleryInfo(GalleryInfo src) {
+        this.gid = src.gid;
+        this.cid = src.cid;
+        this.token = src.token;
+        this.title = src.title;
+        this.titleJpn = src.titleJpn;
+        this.thumb = src.thumb;
+        this.category = src.category;
+        this.posted = src.posted;
+        this.uploader = src.uploader;
+        this.rating = src.rating;
+        this.rated = src.rated;
+        this.simpleTags = src.simpleTags;
+        this.simpleLanguage = src.simpleLanguage;
+        this.pages = src.pages;
+        this.thumbWidth = src.thumbWidth;
+        this.thumbHeight = src.thumbHeight;
+        this.spanSize = src.spanSize;
+        this.spanIndex = src.spanIndex;
+        this.spanGroupIndex = src.spanGroupIndex;
+        this.favoriteSlot = src.favoriteSlot;
+        this.favoriteName = src.favoriteName;
+        this.source = src.source;
+    }
+
     public GalleryInfo(MHComicInfo info) {
         this.gid = info.getGid();
         this.thumb = info.getThumb();

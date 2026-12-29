@@ -110,7 +110,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             DownloadInfo info = allInfoList.get(i);
 
             // Add to all info map
-            allInfoMap.put(info.gid, info);
+            allInfoMap.put(info.getCid(), info);
 
             // Add to each label list
             LinkedList<DownloadInfo> list = getInfoListForLabel(info.label);
@@ -154,10 +154,6 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         return false;
     }
 
-    public boolean containDownloadInfo(String gid) {
-        return mAllInfoMap.get(gid) != null;
-    }
-
     @NonNull
     public List<DownloadLabel> getLabelList() {
         return mLabelList;
@@ -178,13 +174,63 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         return mAllInfoMap.get(gid);
     }
 
-    public int getDownloadState(String gid) {
-        DownloadInfo info = mAllInfoMap.get(gid);
-        if (null != info) {
-            return info.state;
-        } else {
-            return DownloadInfo.STATE_INVALID;
+    /**
+     * Whether any chapter of the gallery (matched by gid, or exact CID key)
+     * is in the download list.
+     */
+    public boolean containDownloadInfo(String gidOrKey) {
+        if (mAllInfoMap.get(gidOrKey) != null) {
+            return true;
         }
+        for (DownloadInfo info : mAllInfoList) {
+            if (info.gid.equals(gidOrKey)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Get download state by gid or chapter key ("gid-cid@source").
+     * For galleries with multiple chapters, prefer running/wait states.
+     */
+    public int getDownloadState(String gid) {
+        DownloadInfo exact = mAllInfoMap.get(gid);
+        if (exact != null) {
+            return exact.state;
+        }
+        return findBookState(gid, null);
+    }
+
+    /**
+     * Get download state of a gallery (whole book level, ignoring chapters).
+     */
+    public int getDownloadState(GalleryInfo gi) {
+        DownloadInfo exact = mAllInfoMap.get(gi.getCid());
+        if (exact != null) {
+            return exact.state;
+        }
+        return findBookState(gi.gid, gi.source);
+    }
+
+    private int findBookState(String gid, @Nullable String source) {
+        DownloadInfo best = null;
+        for (DownloadInfo info : mAllInfoList) {
+            if (!info.gid.equals(gid)) {
+                continue;
+            }
+            if (source != null && !source.equals(info.source)) {
+                continue;
+            }
+            // Prefer running states
+            if (best == null) {
+                best = info;
+            } else if (info.state == DownloadInfo.STATE_DOWNLOAD ||
+                    (info.state == DownloadInfo.STATE_WAIT && best.state != DownloadInfo.STATE_DOWNLOAD)) {
+                best = info;
+            }
+        }
+        return best != null ? best.state : DownloadInfo.STATE_INVALID;
     }
 
     public void addDownloadInfoListener(@Nullable DownloadInfoListener downloadInfoListener) {
@@ -238,13 +284,14 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
     }
 
     void startDownload(GalleryInfo galleryInfo, @Nullable String label) {
-        if (mCurrentTask != null && mCurrentTask.gid == galleryInfo.gid) {
+        String key = galleryInfo.getCid();
+        if (mCurrentTask != null && key.equals(mCurrentTask.getCid())) {
             // It is current task
             return;
         }
 
         // Check in download list
-        DownloadInfo info = mAllInfoMap.get(galleryInfo.gid);
+        DownloadInfo info = mAllInfoMap.get(key);
         if (info != null) { // Get it in download list
             if (info.state != DownloadInfo.STATE_WAIT) {
                 // Set state DownloadInfo.STATE_WAIT
@@ -280,7 +327,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
 
             // Add to all download list and map
             mAllInfoList.addFirst(info);
-            mAllInfoMap.put(galleryInfo.gid, info);
+            mAllInfoMap.put(info.getCid(), info);
 
             // Add to wait list
             mWaitList.add(info);
@@ -450,15 +497,12 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
     }
 
 
-    public void stopDownload(String gid) {
-        DownloadInfo info = stopDownloadInternal(gid);
-        if (info != null) {
+    public void stopDownload(String gidOrKey) {
+        LinkedList<DownloadInfo> stopped = stopDownloadInternal(gidOrKey);
+        if (!stopped.isEmpty()) {
             // Update listener
-            List<DownloadInfo> list = getInfoListForLabel(info.label);
-            if (list != null) {
-                for (DownloadInfoListener l: mDownloadInfoListeners) {
-                    l.onUpdate(info, list);
-                }
+            for (DownloadInfoListener l: mDownloadInfoListeners) {
+                l.onUpdateAll();
             }
             // Ensure download
             ensureDownload();
@@ -510,16 +554,22 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         }
     }
 
-    public void deleteDownload(String gid) {
-        stopDownloadInternal(gid);
-        DownloadInfo info = mAllInfoMap.get(gid);
-        if (info != null) {
+    public void deleteDownload(String gidOrKey) {
+        stopDownloadInternal(gidOrKey);
+
+        LinkedList<DownloadInfo> toRemove = new LinkedList<>();
+        for (DownloadInfo info : mAllInfoList) {
+            if (keyMatches(info, gidOrKey)) {
+                toRemove.add(info);
+            }
+        }
+        for (DownloadInfo info : toRemove) {
             // Remove from DB
-            EhDB.removeDownloadInfo(info.gid);
+            EhDB.removeDownloadInfo(info.getCid());
 
             // Remove all list and map
             mAllInfoList.remove(info);
-            mAllInfoMap.remove(info.gid);
+            mAllInfoMap.remove(info.getCid());
 
             // Remove label list
             LinkedList<DownloadInfo> list = getInfoListForLabel(info.label);
@@ -533,10 +583,10 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                     }
                 }
             }
-
-            // Ensure download
-            ensureDownload();
         }
+
+        // Ensure download
+        ensureDownload();
     }
 
     public void deleteRangeDownload(LongList gidList) {
@@ -551,11 +601,11 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             }
 
             // Remove from DB
-            EhDB.removeDownloadInfo(info.gid);
+            EhDB.removeDownloadInfo(info.getCid());
 
             // Remove from all info map
             mAllInfoList.remove(info);
-            mAllInfoMap.remove(info.gid);
+            mAllInfoMap.remove(info.getCid());
 
             // Remove from label list
             LinkedList<DownloadInfo> list = getInfoListForLabel(info.label);
@@ -619,26 +669,31 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
     // Update in DB
     // Update listener
     // No ensureDownload
-    private DownloadInfo stopDownloadInternal(String gid) {
-        // Check current task
-        if (mCurrentTask != null && mCurrentTask.gid.equals(gid)) {
-            // Stop current
-            return stopCurrentDownloadInternal();
-        }
-
+    private LinkedList<DownloadInfo> stopDownloadInternal(String gidOrKey) {
+        LinkedList<DownloadInfo> stopped = new LinkedList<>();
+        // Remove wait list items, all matching (book level gid or exact chapter key)
         for (Iterator<DownloadInfo> iterator = mWaitList.iterator(); iterator.hasNext();) {
             DownloadInfo info = iterator.next();
-            if (info.gid.equals(gid)) {
+            if (keyMatches(info, gidOrKey)) {
                 // Remove from wait list
                 iterator.remove();
                 // Update state
                 info.state = DownloadInfo.STATE_NONE;
                 // Update in DB
                 EhDB.putDownloadInfo(info);
-                return info;
+                stopped.add(info);
             }
         }
-        return null;
+        // Stop current task if it matches
+        if (mCurrentTask != null && keyMatches(mCurrentTask, gidOrKey)) {
+            stopCurrentDownloadInternal();
+            stopped.add(mCurrentTask);
+        }
+        return stopped;
+    }
+
+    private boolean keyMatches(DownloadInfo info, String gidOrKey) {
+        return info.getCid().equals(gidOrKey) || info.gid.equals(gidOrKey);
     }
 
     // Update in DB

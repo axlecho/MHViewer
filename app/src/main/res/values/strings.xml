@@ -376,6 +376,7 @@
     <string name="download_service_label">EhViewer Download Service</string>
     <string name="download_speed_text">%s</string>
     <string name="download_speed_text_2">%1$s, %2$s left</string>
+    <string name="download_chapter_progress">Chapter %1$d/%2$d</string>
     <string name="remember_download_label">Remember download label</string>
     <string name="default_download_label">Default download label</string>
     <string name="added_to_download_list">Added to download list</string>
@@ -503,6 +504,11 @@
     <string name="settings_read_reading_direction_left_to_right">Left to right</string>
     <string name="settings_read_reading_direction_right_to_Left">Right to left</string>
     <string name="settings_read_reading_direction_top_to_bottom">Top to bottom</string>
+    <string name="settings_read_page_curl">3D page curl</string>
+    <string name="page_curl_loading">Loading…</string>
+    <string name="page_curl_load_failed">Failed to load</string>
+    <string name="page_curl_tap_to_retry">Tap to retry</string>
+    <string name="page_curl_unknown_error">Unknown error</string>
     <string name="settings_read_page_scaling">Page scaling</string>
     <string name="settings_read_page_scaling_actual_size">Actual size</string>
     <string name="settings_read_page_scaling_fit_to_width">Fit to width</string>

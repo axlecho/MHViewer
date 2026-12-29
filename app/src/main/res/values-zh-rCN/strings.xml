@@ -331,6 +331,7 @@
     <string name="download_service_label">EhViewer 下载服务</string>
     <string name="download_speed_text">%s</string>
     <string name="download_speed_text_2">%1$s，剩余 %2$s</string>
+    <string name="download_chapter_progress">第 %1$d/%2$d 话</string>
     <string name="remember_download_label">记住下载标签</string>
     <string name="default_download_label">默认下载标签</string>
     <string name="added_to_download_list">已添加至下载列表</string>
@@ -458,6 +459,11 @@
     <string name="settings_read_reading_direction_left_to_right">从左至右</string>
     <string name="settings_read_reading_direction_right_to_Left">从右至左</string>
     <string name="settings_read_reading_direction_top_to_bottom">从上至下</string>
+    <string name="settings_read_page_curl">3D 卷页</string>
+    <string name="page_curl_loading">加载中…</string>
+    <string name="page_curl_load_failed">加载失败</string>
+    <string name="page_curl_tap_to_retry">点击重试</string>
+    <string name="page_curl_unknown_error">未知错误</string>
     <string name="settings_read_page_scaling">页面缩放</string>
     <string name="settings_read_page_scaling_actual_size">原始尺寸</string>
     <string name="settings_read_page_scaling_fit_to_width">匹配宽度</string>

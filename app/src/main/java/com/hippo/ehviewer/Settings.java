@@ -447,6 +447,17 @@ public class Settings {
         putIntToStr(KEY_READING_DIRECTION, value);
     }
 
+    private static final String KEY_PAGE_CURL = "page_curl";
+    private static final boolean DEFAULT_PAGE_CURL = false;
+
+    public static boolean getPageCurl() {
+        return getBoolean(KEY_PAGE_CURL, DEFAULT_PAGE_CURL);
+    }
+
+    public static void putPageCurl(boolean value) {
+        putBoolean(KEY_PAGE_CURL, value);
+    }
+
     private static final String KEY_PAGE_SCALING = "page_scaling";
     private static final int DEFAULT_PAGE_SCALING = GalleryView.SCALE_FIT;
 

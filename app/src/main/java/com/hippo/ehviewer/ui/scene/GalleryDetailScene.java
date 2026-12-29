@@ -1218,7 +1218,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 return;
             }
 
-            mGalleryDetail.cid = mGalleryDetail.chapters[0].getChapterAt(0);
+            mGalleryDetail.cid = mGalleryDetail.chapters[0].getChapterList().get(0).getUrl();
             Intent intent = new Intent(activity, GalleryActivity.class);
             intent.setAction(GalleryActivity.ACTION_EH);
             intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, mGalleryDetail);
