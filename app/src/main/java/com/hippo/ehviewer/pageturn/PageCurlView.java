@@ -675,6 +675,13 @@ public final class PageCurlView extends GLSurfaceView
         }
         if (entry.state == PAGE_NOT_LOADED || entry.state == PAGE_ERROR) {
             startRequest(index, entry, false);
+        } else if (entry.state == PAGE_REQUESTED) {
+            // EhGalleryProvider reports a finished download through
+            // notifyDataChanged(index). Requesting the page again lets the
+            // provider hand out the cached image or queue it for decoding.
+            // Do not reset the entry here so the placeholder, progress and
+            // request token stay intact.
+            mProvider.request(index);
         }
     }
 
